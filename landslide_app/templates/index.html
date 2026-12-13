@@ -1,0 +1,348 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1.0"/>
+<title>Kerala Landslide Susceptibility Prediction</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css"/>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.css"/>
+<link href="https://fonts.googleapis.com/css2?family=DM+Serif+Display&family=DM+Sans:wght@300;400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet"/>
+<link rel="stylesheet" href="/static/style.css"/>
+</head>
+<body>
+
+<!-- ── Sidebar ──────────────────────────────────────────── -->
+<aside id="sidebar">
+  <div class="sidebar-brand">
+    <div class="brand-icon"><i class="bi bi-geo-alt-fill"></i></div>
+    <div>
+      <div class="brand-title">LandSlide<span>AI</span></div>
+      <div class="brand-sub">Kerala Susceptibility Prediction</div>
+    </div>
+  </div>
+
+  <!-- Location Input -->
+  <div class="panel-section">
+    <div class="section-label"><i class="bi bi-crosshair2"></i> Location Selection</div>
+    <div class="input-group-custom mb-2">
+      <input type="text" id="searchInput" placeholder="Search place in Kerala..." class="ctrl-input"/>
+      <button onclick="searchPlace()" class="ctrl-btn" title="Search"><i class="bi bi-search"></i></button>
+    </div>
+    <div class="coord-row">
+      <div class="coord-field">
+        <label>Latitude</label>
+        <input type="number" id="latInput" placeholder="11.2588" step="0.0001" min="8" max="13" class="ctrl-input mono"/>
+      </div>
+      <div class="coord-field">
+        <label>Longitude</label>
+        <input type="number" id="lonInput" placeholder="75.7804" step="0.0001" min="74.5" max="77.8" class="ctrl-input mono"/>
+      </div>
+    </div>
+    <button class="ctrl-btn-outline w-100 mb-2" onclick="goToCoords()">
+      <i class="bi bi-map-fill"></i> Go to coordinates
+    </button>
+  </div>
+
+  <!-- Model Selection — populated dynamically from /model_metrics -->
+  <div class="panel-section">
+    <div class="section-label">
+      <i class="bi bi-cpu-fill"></i> ML Model
+      <span id="metrics-source" style="margin-left:auto;font-size:9px;font-weight:400;letter-spacing:.02em"></span>
+    </div>
+    <div class="model-toggle" id="modelToggleContainer">
+      <!-- Skeleton shown while metrics load -->
+      <label class="model-opt active" id="m-random_forest">
+        <input type="radio" name="model" value="random_forest" checked onchange="updateModelBadge(this)"/>
+        <div class="model-opt-inner">
+          <div class="model-opt-top">
+            <i class="bi bi-tree-fill" style="color:#10B981"></i>
+            <span class="model-name">Random Forest</span>
+            <span class="model-auc" style="color:#10B981">AUC 0.9030</span>
+          </div>
+          <div class="model-metrics-row">
+            <span class="model-metric-pill">Acc <b>83.9%</b></span>
+            <span class="model-metric-pill">Rec <b>76.9%</b></span>
+            <span class="model-metric-pill">Pre <b>51.0%</b></span>
+            <span class="model-metric-pill">F1 <b>61.4%</b></span>
+          </div>
+        </div>
+      </label>
+      <label class="model-opt" id="m-xgboost">
+        <input type="radio" name="model" value="xgboost" onchange="updateModelBadge(this)"/>
+        <div class="model-opt-inner">
+          <div class="model-opt-top">
+            <i class="bi bi-lightning-fill" style="color:#F59E0B"></i>
+            <span class="model-name">XGBoost</span>
+            <span class="model-auc" style="color:#F59E0B">AUC 0.8870</span>
+          </div>
+          <div class="model-metrics-row">
+            <span class="model-metric-pill">Acc <b>79.8%</b></span>
+            <span class="model-metric-pill">Rec <b>85.3%</b></span>
+            <span class="model-metric-pill">Pre <b>41.1%</b></span>
+            <span class="model-metric-pill">F1 <b>55.5%</b></span>
+          </div>
+        </div>
+      </label>
+    </div>
+  </div>
+  <!-- ── Live Alert Panel ─────────────────────────── -->
+<div class="panel-section" id="alertSection">
+  <div class="section-label">
+    <i class="bi bi-bell-fill" style="color:#dc2626"></i>
+    Live Risk Alerts
+    <span id="alertBadge"
+          style="display:none;margin-left:auto;background:#dc2626;
+                 color:#fff;border-radius:10px;padding:1px 7px;
+                 font-size:10px;font-weight:700">0</span>
+  </div>
+  <div id="alertList">
+    <div class="empty-state" style="font-size:11px;padding:8px 0">
+      <i class="bi bi-shield-check" style="color:#16a34a"></i>
+      Monitoring active — no alerts
+    </div>
+  </div>
+  <div id="lastChecked"
+       style="font-size:9px;color:var(--text-secondary);
+              padding:4px 0;text-align:right">
+    Last check: --
+  </div>
+</div>
+
+  <!-- Predict Button -->
+  <button id="predictBtn" onclick="runPrediction()" class="predict-btn" disabled>
+    <span id="btnText"><i class="bi bi-lightning-charge-fill"></i> Predict Susceptibility</span>
+    <span id="btnLoader" style="display:none"><span class="spinner-border spinner-border-sm me-2"></span>Analysing...</span>
+  </button>
+
+  <!-- Result Panel -->
+  <div id="resultPanel" class="result-panel" style="display:none">
+    <div class="result-header">
+      <div id="riskIcon" class="risk-icon"></div>
+      <div>
+        <div id="riskLevel" class="risk-level-text"></div>
+        <div class="risk-subtitle">Landslide susceptibility</div>
+      </div>
+      <div id="riskScore" class="risk-score-big"></div>
+    </div>
+    <div class="gauge-container">
+      <canvas id="gaugeCanvas" width="220" height="120"></canvas>
+      <div id="gaugePct" class="gauge-label">0%</div>
+    </div>
+    <div class="section-label mt-3"><i class="bi bi-layers-fill"></i> Extracted Features</div>
+    <div id="featureCards" class="feature-grid"></div>
+    <button class="ctrl-btn-outline w-100 mt-3" onclick="downloadReport()">
+      <i class="bi bi-file-earmark-pdf-fill"></i> Download PDF Report
+    </button>
+  </div>
+</aside>
+
+<!-- ── Map ───────────────────────────────────────────────── -->
+<main id="mapContainer">
+  <div id="map"></div>
+  <div class="map-topbar">
+    <div class="basemap-toggle">
+      <button class="bm-btn active" onclick="setBasemap('street',this)"><i class="bi bi-map"></i> Street</button>
+      <button class="bm-btn" onclick="setBasemap('satellite',this)"><i class="bi bi-globe-asia-australia"></i> Satellite</button>
+      <button class="bm-btn" onclick="setBasemap('terrain',this)"><i class="bi bi-mountain"></i> Terrain</button>
+    </div>
+    <div class="heatmap-toggle" id="heatmapToggle">
+      <button class="hm-btn" id="heatmapBtn" onclick="toggleHeatmap(this)" title="Toggle Risk Heatmap">
+        <i class="bi bi-thermometer-half"></i> Risk Heatmap
+      </button>
+      <div class="hm-loader" id="hmLoader" style="display:none">
+        <span class="spinner-border spinner-border-sm"></span>
+      </div>
+    </div>
+    <div class="map-status" id="mapStatus">Click map to select location</div>
+  </div>
+  <div class="map-legend">
+    <div class="legend-title">Risk Level</div>
+    <div class="legend-item"><span class="legend-dot" style="background:#16a34a"></span>Low</div>
+    <div class="legend-item"><span class="legend-dot" style="background:#ca8a04"></span>Moderate</div>
+    <div class="legend-item"><span class="legend-dot" style="background:#ea580c"></span>High</div>
+    <div class="legend-item"><span class="legend-dot" style="background:#dc2626"></span>Very High</div>
+    <div class="legend-item"><span class="legend-dot" style="background:#7c3aed;border:2px solid #fff"></span>Historical</div>
+  </div>
+  <!-- Heatmap legend (shown when heatmap active) -->
+  <div class="heatmap-legend" id="heatmapLegend">
+    <div class="heatmap-legend-title">Risk Probability</div>
+    <div class="heatmap-legend-bar"></div>
+    <div class="heatmap-legend-labels"><span>0%</span><span>50%</span><span>100%</span></div>
+    <div class="heatmap-legend-items">
+      <div class="legend-item"><span class="legend-dot" style="background:#16a34a"></span>Low &lt; 30%</div>
+      <div class="legend-item"><span class="legend-dot" style="background:#ca8a04"></span>Moderate 30–50%</div>
+      <div class="legend-item"><span class="legend-dot" style="background:#ea580c"></span>High 50–70%</div>
+      <div class="legend-item"><span class="legend-dot" style="background:#dc2626"></span>Very High &gt; 70%</div>
+    </div>
+    <div class="hm-opacity-row">
+      <span class="hm-opacity-label">Opacity</span>
+      <input type="range" class="hm-opacity-slider" id="heatmapOpacity"
+             min="10" max="100" value="70" oninput="updateHeatmapOpacity(this.value)"/>
+      <span class="hm-opacity-label" id="opacityVal">70%</span>
+    </div>
+  </div>
+  <!-- Heatmap stats badge -->
+  <div class="hm-stats" id="hmStats"></div>
+</main>
+
+<!-- ══════════════════════════════════════════════════════════
+     FEATURE CHART POPUP MODAL
+     Shows when user clicks any location on the map
+     Contains: place name, district, radar/bar chart of all features
+════════════════════════════════════════════════════════════ -->
+<div id="featureModal" class="fmodal-overlay" onclick="closeFeatureModal(event)">
+  <div class="fmodal-box" onclick="event.stopPropagation()">
+
+    <!-- Modal header -->
+    <div class="fmodal-header">
+      <div class="fmodal-location">
+        <div class="fmodal-place-row">
+          <div class="fmodal-pin"><i class="bi bi-geo-alt-fill"></i></div>
+          <div>
+            <div class="fmodal-place" id="fmodal-place">Loading...</div>
+            <div class="fmodal-district" id="fmodal-district"></div>
+          </div>
+        </div>
+        <div class="fmodal-coords" id="fmodal-coords"></div>
+      </div>
+      <button class="fmodal-close" onclick="closeFeatureModal()"><i class="bi bi-x-lg"></i></button>
+    </div>
+
+    <!-- Loading spinner -->
+    <div id="fmodal-loading" class="fmodal-loading">
+      <div class="fmodal-spinner"></div>
+      <span>Extracting terrain features...</span>
+    </div>
+
+    <!-- Content (hidden while loading) -->
+    <div id="fmodal-content" style="display:none">
+
+      <!-- Feature summary pills -->
+      <div class="fmodal-pills" id="fmodal-pills"></div>
+
+      <!-- Chart tabs -->
+      <div class="fmodal-chart-tabs">
+        <button class="fmodal-tab active" onclick="switchChartTab('radar',this)">
+          <i class="bi bi-diagram-3"></i> Radar
+        </button>
+        <button class="fmodal-tab" onclick="switchChartTab('bar',this)">
+          <i class="bi bi-bar-chart-fill"></i> Bar Chart
+        </button>
+        <button class="fmodal-tab" onclick="switchChartTab('soil',this)">
+          <i class="bi bi-stack"></i> Soil
+        </button>
+        <button class="fmodal-tab" onclick="switchChartTab('proximity',this)">
+          <i class="bi bi-signpost-2-fill"></i> Roads &amp; Rivers
+        </button>
+      </div>
+
+      <!-- Radar chart -->
+      <div id="chart-tab-radar" class="fmodal-chart-panel active">
+        <canvas id="radarChart" height="260"></canvas>
+      </div>
+
+      <!-- Bar chart -->
+      <div id="chart-tab-bar" class="fmodal-chart-panel">
+        <canvas id="featureBarChart" height="260"></canvas>
+      </div>
+
+      <!-- Soil breakdown -->
+      <div id="chart-tab-soil" class="fmodal-chart-panel">
+        <div class="soil-donut-row">
+          <canvas id="soilDonutChart" height="180" width="180"></canvas>
+          <div class="soil-legend" id="soil-legend"></div>
+        </div>
+        <div class="soil-detail-grid" id="soil-detail-grid"></div>
+      </div>
+
+      <!-- Proximity panel -->
+      <div id="chart-tab-proximity" class="fmodal-chart-panel">
+        <div class="prox-grid" id="prox-grid"></div>
+        <canvas id="proxBarChart" height="180" style="margin-top:12px"></canvas>
+      </div>
+
+      <!-- Predict CTA -->
+      <button class="fmodal-predict-btn" onclick="closeAndPredict()">
+        <i class="bi bi-lightning-charge-fill"></i> Run Prediction for This Location
+      </button>
+    </div>
+  </div>
+</div>
+
+<!-- ── Bottom Panel ──────────────────────────────────────── -->
+<div id="bottomPanel">
+  <div class="tab-bar">
+    <button class="tab-btn active" onclick="switchTab('history',this)">
+      <i class="bi bi-clock-history"></i> Prediction History
+    </button>
+    <button class="tab-btn" onclick="switchTab('importance',this)">
+      <i class="bi bi-bar-chart-fill"></i> Feature Importance
+    </button>
+    <button class="tab-btn" onclick="switchTab('about',this)">
+      <i class="bi bi-info-circle-fill"></i> Model Info
+    </button>
+    <button class="tab-collapse" onclick="toggleBottom()">
+      <i class="bi bi-chevron-down" id="collapseIcon"></i>
+    </button>
+  </div>
+  <div id="tab-history" class="tab-content active">
+    <div id="historyTableWrap">
+      <div class="empty-state"><i class="bi bi-inbox"></i><br/>No predictions yet — click the map to begin</div>
+    </div>
+  </div>
+  <div id="tab-importance" class="tab-content">
+    <canvas id="importanceChart" height="80"></canvas>
+  </div>
+  <div id="tab-about" class="tab-content">
+    <div class="about-grid">
+      <div class="about-card">
+        <div class="about-label">Primary Model</div>
+        <div class="about-val">Random Forest</div>
+        <div class="model-metrics">
+          <span class="metric-pill">Acc 83.86%</span>
+          <span class="metric-pill">AUC 0.903</span>
+          <span class="metric-pill">F1 61.35%</span>
+          <span class="metric-pill green">Recall 76.89%</span>
+        </div>
+      </div>
+      <div class="about-card">
+        <div class="about-label">Secondary Model</div>
+        <div class="about-val">XGBoost</div>
+        <div class="model-metrics">
+          <span class="metric-pill">Acc 79.77%</span>
+          <span class="metric-pill">AUC 0.887</span>
+          <span class="metric-pill green">Recall 85.28%</span>
+        </div>
+      </div>
+      <div class="about-card">
+        <div class="about-label">Training Data</div>
+        <div class="about-val">Kerala, India</div>
+        <div class="model-metrics">
+          <span class="metric-pill">SRTM DEM 30m</span>
+          <span class="metric-pill">Sentinel-2 NDVI</span>
+          <span class="metric-pill">SoilGrids</span>
+          <span class="metric-pill">IMD Rainfall</span>
+        </div>
+      </div>
+      <div class="about-card">
+        <div class="about-label">Project</div>
+        <div class="about-val">MSc Computer Science</div>
+        <div class="model-metrics">
+          <span class="metric-pill">GIS + ML</span>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<!-- <script src="https://unpkg.com/leaflet.heat/dist/leaflet-heat.js"></script> -->
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+<script>
+  // Expose Kerala GeoJSON from server-side to frontend JS
+  window.KERALA_GEOJSON = {{ KERALA_GEOJSON | tojson }};
+</script>
+<script src="/static/script.js"></script>
+</body>
+</html>
