@@ -1,0 +1,12 @@
+*.pkl
+*.tif
+*.tiff
+*.h5
+*.log
+__pycache__/
+*.pyc
+.env
+venv/
+
+ndvi.tif
+random_forest_model.pkl
